@@ -33,6 +33,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,10 +49,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kmitchel.tether.data.HostProfile
@@ -158,53 +162,29 @@ fun HostsScreen(
                     Spacer(Modifier.height(4.dp))
                     SectionHeader("ACTIVE · ${sessions.size}")
                     Spacer(Modifier.height(6.dp))
-                    val titlePairs = sessions.map { it to it.title.collectAsState().value }
-                    val titleCounts = titlePairs.groupingBy { it.second }.eachCount()
-                    val seenTitles = mutableMapOf<String, Int>()
-                    Row(
+                    val hostLabels = sessions.map { it.host.alias.ifBlank { it.host.hostname } }
+                    val labelCounts = hostLabels.groupingBy { it }.eachCount()
+                    val seenLabels = mutableMapOf<String, Int>()
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(TetherColors.Surface)
+                            .border(1.dp, TetherColors.Border, RoundedCornerShape(12.dp)),
                     ) {
-                        titlePairs.forEach { (session, rawTitle) ->
-                            val state by session.state.collectAsState()
-                            val count = titleCounts[rawTitle] ?: 1
-                            val occ = (seenTitles[rawTitle] ?: 0) + 1
-                            seenTitles[rawTitle] = occ
-                            val title = if (count > 1) "$rawTitle #$occ" else rawTitle
-                            val dotColor = when (state) {
-                                SessionState.CONNECTED -> TetherColors.Connected
-                                SessionState.CONNECTING -> TetherColors.Connecting
-                                SessionState.ERROR -> TetherColors.Error
-                                SessionState.DISCONNECTED -> TetherColors.TextSecondary
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(TetherColors.SurfaceElevated)
-                                    .border(1.dp, TetherColors.Border, RoundedCornerShape(8.dp))
-                                    .clickable { onOpenSession(session.id) }
-                                    .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(7.dp)
-                                        .clip(CircleShape)
-                                        .background(dotColor),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                Spacer(Modifier.width(6.dp))
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Close session",
-                                    tint = TetherColors.TextSecondary,
-                                    modifier = Modifier
-                                        .size(15.dp)
-                                        .clickable { onCloseSession(session.id) },
-                                )
+                        sessions.forEachIndexed { idx, session ->
+                            val rawLabel = hostLabels[idx]
+                            val occ = (seenLabels[rawLabel] ?: 0) + 1
+                            seenLabels[rawLabel] = occ
+                            val displayName = if ((labelCounts[rawLabel] ?: 1) > 1) "$rawLabel #$occ" else rawLabel
+                            ActiveSessionRow(
+                                session = session,
+                                displayName = displayName,
+                                onResume = { onOpenSession(session.id) },
+                                onClose = { onCloseSession(session.id) },
+                            )
+                            if (idx < sessions.lastIndex) {
+                                HorizontalDivider(color = TetherColors.Border.copy(alpha = 0.6f))
                             }
                         }
                     }
@@ -287,6 +267,85 @@ fun HostsScreen(
 }
 
 @Composable
+private fun ActiveSessionRow(
+    session: SshSession,
+    displayName: String,
+    onResume: () -> Unit,
+    onClose: () -> Unit,
+) {
+    val state by session.state.collectAsState()
+    val windowTitle by session.title.collectAsState()
+    val stateColor = when (state) {
+        SessionState.CONNECTED -> TetherColors.Connected
+        SessionState.CONNECTING -> TetherColors.Connecting
+        SessionState.ERROR -> TetherColors.Error
+        SessionState.DISCONNECTED -> TetherColors.TextSecondary
+    }
+    val stateLabel = when (state) {
+        SessionState.CONNECTED -> "Connected"
+        SessionState.CONNECTING -> "Connecting"
+        SessionState.ERROR -> "Error"
+        SessionState.DISCONNECTED -> "Disconnected"
+    }
+    val portSuffix = if (session.host.port != 22) ":${session.host.port}" else ""
+    val endpoint = "${session.host.username}@${session.host.hostname}$portSuffix"
+    val subtitle = if (windowTitle.isNotBlank() && windowTitle != displayName && windowTitle != session.host.hostname) {
+        "$endpoint  ·  $windowTitle"
+    } else {
+        "$endpoint  ·  $stateLabel"
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onResume)
+            .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(32.dp)
+                .clip(CircleShape)
+                .background(TetherColors.Background)
+                .border(1.dp, stateColor.copy(alpha = 0.45f), CircleShape),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Terminal,
+                contentDescription = null,
+                tint = stateColor,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = displayName,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onClose, modifier = Modifier.size(40.dp)) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Close session",
+                tint = TetherColors.TextSecondary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
 private fun SectionHeader(title: String) {
     Text(
         text = title,
@@ -322,11 +381,11 @@ private fun HostCard(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(TetherColors.Surface)
-            .border(1.dp, if (isLive) TetherColors.Connected.copy(alpha = 0.5f) else TetherColors.Border, RoundedCornerShape(10.dp))
+            .border(1.dp, TetherColors.Border, RoundedCornerShape(12.dp))
             .clickable(onClick = onPrimaryTap)
-            .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
+            .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
     ) {
         Box(
             modifier = Modifier
@@ -336,36 +395,28 @@ private fun HostCard(
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = host.alias.ifBlank { host.hostname },
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (isLive) {
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = when {
-                            liveCount > 1 -> "$liveCount Live"
-                            sessionState == SessionState.CONNECTING -> "Connecting"
-                            else -> "Live"
-                        },
-                        fontSize = 10.sp,
-                        fontFamily = FontFamily.Monospace,
-                        color = TetherColors.Connected,
-                        modifier = Modifier
-                            .background(TetherColors.Background, RoundedCornerShape(4.dp))
-                            .border(1.dp, TetherColors.Connected.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-                            .padding(horizontal = 6.dp, vertical = 1.dp),
-                    )
-                }
-            }
+            Text(
+                text = host.alias.ifBlank { host.hostname },
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
             Spacer(Modifier.height(2.dp))
             val portSuffix = if (host.port != 22) ":${host.port}" else ""
             val authBadge = keyName ?: host.authType.name.lowercase()
+            val subtitle = buildAnnotatedString {
+                append("${host.username}@${host.hostname}$portSuffix")
+                if (isLive) {
+                    append("  ·  ")
+                    withStyle(SpanStyle(color = TetherColors.Connected, fontWeight = FontWeight.Medium)) {
+                        append(if (liveCount > 1) "$liveCount live" else "live")
+                    }
+                } else {
+                    append("  ·  $authBadge")
+                }
+            }
             Text(
-                text = "${host.username}@${host.hostname}$portSuffix  •  $authBadge",
+                text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 fontFamily = FontFamily.Monospace,
                 maxLines = 1,
@@ -373,13 +424,23 @@ private fun HostCard(
             )
         }
         if (isLive) {
-            IconButton(onClick = onNewSession) {
-                Icon(Icons.Default.Add, contentDescription = "New parallel session", tint = TetherColors.Accent)
+            IconButton(onClick = onNewSession, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "New parallel session",
+                    tint = TetherColors.Accent,
+                    modifier = Modifier.size(18.dp),
+                )
             }
         }
         Box {
-            IconButton(onClick = { menuExpanded = true }) {
-                Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = TetherColors.TextSecondary)
+            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.size(36.dp)) {
+                Icon(
+                    imageVector = Icons.Default.MoreVert,
+                    contentDescription = "Options",
+                    tint = TetherColors.TextSecondary,
+                    modifier = Modifier.size(18.dp),
+                )
             }
             DropdownMenu(
                 expanded = menuExpanded,
