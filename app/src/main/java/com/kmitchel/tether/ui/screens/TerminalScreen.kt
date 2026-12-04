@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kmitchel.tether.data.CommandSnippet
+import com.kmitchel.tether.data.HostProfile
 import com.kmitchel.tether.data.TetherSettings
 import com.kmitchel.tether.ssh.SessionState
 import com.kmitchel.tether.ssh.SshSession
@@ -69,6 +70,7 @@ fun TerminalScreen(
     settings: TetherSettings,
     onSelectSession: (String) -> Unit,
     onCloseSession: (String) -> Unit,
+    onNewSessionForHost: (HostProfile) -> Unit,
     onBackToHosts: () -> Unit,
     onFontSizeChanged: (Float) -> Unit,
 ) {
@@ -80,6 +82,7 @@ fun TerminalScreen(
     var showSftp by remember { mutableStateOf(false) }
     var showForwards by remember { mutableStateOf(false) }
     var showSnippetsMenu by remember { mutableStateOf(false) }
+    var showNewTabMenu by remember { mutableStateOf(false) }
 
     if (activeSession == null) {
         onBackToHosts()
@@ -113,9 +116,14 @@ fun TerminalScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                sessions.forEach { sess ->
+                val tabTitlePairs = sessions.map { it to it.title.collectAsState().value }
+                val tabTitleCounts = tabTitlePairs.groupingBy { it.second }.eachCount()
+                val seenTabTitles = mutableMapOf<String, Int>()
+                tabTitlePairs.forEach { (sess, rawTitle) ->
                     val sState by sess.state.collectAsState()
-                    val sTitle by sess.title.collectAsState()
+                    val occ = (seenTabTitles[rawTitle] ?: 0) + 1
+                    seenTabTitles[rawTitle] = occ
+                    val sTitle = if ((tabTitleCounts[rawTitle] ?: 1) > 1) "$rawTitle #$occ" else rawTitle
                     val isSelected = sess.id == activeSession.id
                     val dotColor = when (sState) {
                         SessionState.CONNECTED -> TetherColors.Connected
@@ -155,8 +163,31 @@ fun TerminalScreen(
                         )
                     }
                 }
-                IconButton(onClick = onBackToHosts, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Default.Add, contentDescription = "Hosts", modifier = Modifier.size(18.dp))
+                Box {
+                    IconButton(onClick = { showNewTabMenu = true }, modifier = Modifier.size(30.dp)) {
+                        Icon(Icons.Default.Add, contentDescription = "New Session", modifier = Modifier.size(18.dp))
+                    }
+                    DropdownMenu(
+                        expanded = showNewTabMenu,
+                        onDismissRequest = { showNewTabMenu = false },
+                        containerColor = TetherColors.SurfaceElevated,
+                    ) {
+                        val hostLabel = activeSession.host.alias.ifBlank { activeSession.host.hostname }
+                        DropdownMenuItem(
+                            text = { Text("New $hostLabel session") },
+                            onClick = {
+                                showNewTabMenu = false
+                                onNewSessionForHost(activeSession.host)
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("All hosts...") },
+                            onClick = {
+                                showNewTabMenu = false
+                                onBackToHosts()
+                            },
+                        )
+                    }
                 }
             }
 

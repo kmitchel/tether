@@ -146,15 +146,21 @@ fun HostsScreen(
             // Active sessions jump bar
             if (sessions.isNotEmpty()) {
                 Text("Active Sessions", style = MaterialTheme.typography.bodySmall)
+                val titlePairs = sessions.map { it to it.title.collectAsState().value }
+                val titleCounts = titlePairs.groupingBy { it.second }.eachCount()
+                val seenTitles = mutableMapOf<String, Int>()
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    sessions.forEach { session ->
+                    titlePairs.forEach { (session, rawTitle) ->
                         val state by session.state.collectAsState()
-                        val title by session.title.collectAsState()
+                        val count = titleCounts[rawTitle] ?: 1
+                        val occ = (seenTitles[rawTitle] ?: 0) + 1
+                        seenTitles[rawTitle] = occ
+                        val title = if (count > 1) "$rawTitle #$occ" else rawTitle
                         val dotColor = when (state) {
                             SessionState.CONNECTED -> TetherColors.Connected
                             SessionState.CONNECTING -> TetherColors.Connecting
@@ -253,18 +259,21 @@ fun HostsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(filteredHosts, key = { it.id }) { host ->
-                        val candidateSession = sessions.lastOrNull { host.id > 0L && it.host.id == host.id }
-                        val sessionState = candidateSession?.state?.collectAsState()?.value
-                        val activeSession = candidateSession?.takeIf {
-                            sessionState == SessionState.CONNECTED || sessionState == SessionState.CONNECTING
+                        val hostSessions = sessions.filter { host.id > 0L && it.host.id == host.id }
+                        val liveSessions = hostSessions.filter { sess ->
+                            val st = sess.state.collectAsState().value
+                            st == SessionState.CONNECTED || st == SessionState.CONNECTING
                         }
+                        val latestLive = liveSessions.lastOrNull()
+                        val sessionState = latestLive?.state?.collectAsState()?.value
                         HostCard(
                             host = host,
                             keyName = keys.firstOrNull { it.id == host.keyId }?.name,
+                            liveCount = liveSessions.size,
                             sessionState = sessionState,
                             onPrimaryTap = {
-                                if (activeSession != null) {
-                                    onOpenSession(activeSession.id)
+                                if (latestLive != null) {
+                                    onOpenSession(latestLive.id)
                                 } else {
                                     onConnectHost(host)
                                 }
@@ -285,6 +294,7 @@ fun HostsScreen(
 private fun HostCard(
     host: HostProfile,
     keyName: String?,
+    liveCount: Int,
     sessionState: SessionState?,
     onPrimaryTap: () -> Unit,
     onNewSession: () -> Unit,
@@ -293,7 +303,7 @@ private fun HostCard(
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
-    val isLive = sessionState == SessionState.CONNECTED || sessionState == SessionState.CONNECTING
+    val isLive = liveCount > 0
     val statusColor = when (sessionState) {
         SessionState.CONNECTED -> TetherColors.Connected
         SessionState.CONNECTING -> TetherColors.Connecting
@@ -329,7 +339,11 @@ private fun HostCard(
                 if (isLive) {
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (sessionState == SessionState.CONNECTING) "Connecting" else "Live",
+                        text = when {
+                            liveCount > 1 -> "$liveCount Live"
+                            sessionState == SessionState.CONNECTING -> "Connecting"
+                            else -> "Live"
+                        },
                         fontSize = 10.sp,
                         fontFamily = FontFamily.Monospace,
                         color = TetherColors.Connected,
@@ -350,6 +364,11 @@ private fun HostCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (isLive) {
+            IconButton(onClick = onNewSession) {
+                Icon(Icons.Default.Add, contentDescription = "New parallel session", tint = TetherColors.Accent)
+            }
         }
         Box {
             IconButton(onClick = { menuExpanded = true }) {

@@ -173,6 +173,7 @@ class MainActivity : FragmentActivity() {
                         settings = settings,
                         onSelectSession = { viewModel.sessionManager.selectSession(it) },
                         onCloseSession = { viewModel.sessionManager.closeSession(it) },
+                        onNewSessionForHost = { viewModel.connectHost(it) },
                         onBackToHosts = { viewModel.exitTerminal() },
                         onFontSizeChanged = { sp -> viewModel.updateSettings { it.copy(fontSizeSp = sp) } },
                     )
