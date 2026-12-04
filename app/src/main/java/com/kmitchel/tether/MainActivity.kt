@@ -20,7 +20,16 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -29,6 +38,8 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
@@ -43,11 +54,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.kmitchel.tether.data.HostProfile
 import com.kmitchel.tether.service.SshSessionService
+import com.kmitchel.tether.ssh.SessionState
 import com.kmitchel.tether.ui.MainTab
 import com.kmitchel.tether.ui.MainViewModel
 import com.kmitchel.tether.ui.components.AuthPromptDialog
@@ -164,7 +180,56 @@ class MainActivity : FragmentActivity() {
                     Scaffold(
                         containerColor = TetherColors.Background,
                         bottomBar = {
-                            NavigationBar(containerColor = TetherColors.Surface) {
+                            Column {
+                                if (sessions.isNotEmpty()) {
+                                    val target = sessions.firstOrNull { it.id == activeSessionId } ?: sessions.last()
+                                    val tState by target.state.collectAsState()
+                                    val tTitle by target.title.collectAsState()
+                                    val dotColor = when (tState) {
+                                        SessionState.CONNECTED -> TetherColors.Connected
+                                        SessionState.CONNECTING -> TetherColors.Connecting
+                                        SessionState.ERROR -> TetherColors.Error
+                                        SessionState.DISCONNECTED -> TetherColors.TextSecondary
+                                    }
+                                    HorizontalDivider(color = TetherColors.Border)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(TetherColors.SurfaceElevated)
+                                            .clickable { viewModel.openTerminal(target.id) }
+                                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(dotColor),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = if (sessions.size > 1) "$tTitle (+${sessions.size - 1})" else tTitle,
+                                                fontFamily = FontFamily.Monospace,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Icon(
+                                                imageVector = Icons.Default.Terminal,
+                                                contentDescription = null,
+                                                tint = TetherColors.Accent,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text("Return", color = TetherColors.Accent, fontSize = 13.sp)
+                                        }
+                                    }
+                                }
+                                NavigationBar(containerColor = TetherColors.Surface) {
                                 NavigationBarItem(
                                     selected = selectedTab == MainTab.HOSTS,
                                     onClick = { viewModel.selectTab(MainTab.HOSTS) },
@@ -190,6 +255,7 @@ class MainActivity : FragmentActivity() {
                                     label = { Text("Settings") },
                                 )
                             }
+                            }
                         },
                     ) { innerPadding ->
                         Box(modifier = Modifier.padding(innerPadding)) {
@@ -201,6 +267,7 @@ class MainActivity : FragmentActivity() {
                                     onQuickConnect = { viewModel.quickConnect(it) },
                                     onConnectHost = { viewModel.connectHost(it) },
                                     onOpenSession = { viewModel.openTerminal(it) },
+                                    onCloseSession = { viewModel.sessionManager.closeSession(it) },
                                     onEditHost = { host ->
                                         editingHost = host
                                         showHostEditor = true

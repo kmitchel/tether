@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Terminal
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.kmitchel.tether.data.HostProfile
 import com.kmitchel.tether.data.SshKeyRecord
 import com.kmitchel.tether.ssh.SessionState
@@ -66,6 +68,7 @@ fun HostsScreen(
     onQuickConnect: (String) -> Unit,
     onConnectHost: (HostProfile) -> Unit,
     onOpenSession: (String) -> Unit,
+    onCloseSession: (String) -> Unit,
     onEditHost: (HostProfile?) -> Unit,
     onDuplicateHost: (HostProfile) -> Unit,
     onDeleteHost: (HostProfile) -> Unit,
@@ -130,7 +133,7 @@ fun HostsScreen(
                         }
                     }
                 },
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = {
                     if (quickConnectInput.isNotBlank()) {
                         onQuickConnect(quickConnectInput)
@@ -142,6 +145,7 @@ fun HostsScreen(
 
             // Active sessions jump bar
             if (sessions.isNotEmpty()) {
+                Text("Active Sessions", style = MaterialTheme.typography.bodySmall)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -164,7 +168,7 @@ fun HostsScreen(
                                 .background(TetherColors.SurfaceElevated)
                                 .border(1.dp, TetherColors.Border, RoundedCornerShape(8.dp))
                                 .clickable { onOpenSession(session.id) }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                         ) {
                             Box(
                                 modifier = Modifier
@@ -173,7 +177,23 @@ fun HostsScreen(
                                     .background(dotColor),
                             )
                             Spacer(Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Default.Terminal,
+                                contentDescription = null,
+                                tint = TetherColors.Accent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
                             Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close session",
+                                tint = TetherColors.TextSecondary,
+                                modifier = Modifier
+                                    .size(15.dp)
+                                    .clickable { onCloseSession(session.id) },
+                            )
                         }
                     }
                 }
@@ -233,13 +253,23 @@ fun HostsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     items(filteredHosts, key = { it.id }) { host ->
-                        val activeSession = sessions.firstOrNull { it.host.id == host.id }
-                        val sessionState = activeSession?.state?.collectAsState()?.value
+                        val candidateSession = sessions.lastOrNull { host.id > 0L && it.host.id == host.id }
+                        val sessionState = candidateSession?.state?.collectAsState()?.value
+                        val activeSession = candidateSession?.takeIf {
+                            sessionState == SessionState.CONNECTED || sessionState == SessionState.CONNECTING
+                        }
                         HostCard(
                             host = host,
                             keyName = keys.firstOrNull { it.id == host.keyId }?.name,
                             sessionState = sessionState,
-                            onConnect = { onConnectHost(host) },
+                            onPrimaryTap = {
+                                if (activeSession != null) {
+                                    onOpenSession(activeSession.id)
+                                } else {
+                                    onConnectHost(host)
+                                }
+                            },
+                            onNewSession = { onConnectHost(host) },
                             onEdit = { onEditHost(host) },
                             onDuplicate = { onDuplicateHost(host) },
                             onDelete = { onDeleteHost(host) },
@@ -256,12 +286,14 @@ private fun HostCard(
     host: HostProfile,
     keyName: String?,
     sessionState: SessionState?,
-    onConnect: () -> Unit,
+    onPrimaryTap: () -> Unit,
+    onNewSession: () -> Unit,
     onEdit: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
+    val isLive = sessionState == SessionState.CONNECTED || sessionState == SessionState.CONNECTING
     val statusColor = when (sessionState) {
         SessionState.CONNECTED -> TetherColors.Connected
         SessionState.CONNECTING -> TetherColors.Connecting
@@ -275,8 +307,8 @@ private fun HostCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(TetherColors.Surface)
-            .border(1.dp, TetherColors.Border, RoundedCornerShape(10.dp))
-            .clickable(onClick = onConnect)
+            .border(1.dp, if (isLive) TetherColors.Connected.copy(alpha = 0.5f) else TetherColors.Border, RoundedCornerShape(10.dp))
+            .clickable(onClick = onPrimaryTap)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Box(
@@ -287,12 +319,27 @@ private fun HostCard(
         )
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = host.alias.ifBlank { host.hostname },
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = host.alias.ifBlank { host.hostname },
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (isLive) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (sessionState == SessionState.CONNECTING) "Connecting" else "Live",
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = TetherColors.Connected,
+                        modifier = Modifier
+                            .background(TetherColors.Background, RoundedCornerShape(4.dp))
+                            .border(1.dp, TetherColors.Connected.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
+                            .padding(horizontal = 6.dp, vertical = 1.dp),
+                    )
+                }
+            }
             Spacer(Modifier.height(2.dp))
             val portSuffix = if (host.port != 22) ":${host.port}" else ""
             val authBadge = keyName ?: host.authType.name.lowercase()
@@ -313,7 +360,12 @@ private fun HostCard(
                 onDismissRequest = { menuExpanded = false },
                 containerColor = TetherColors.SurfaceElevated,
             ) {
-                DropdownMenuItem(text = { Text("Connect") }, onClick = { menuExpanded = false; onConnect() })
+                if (isLive) {
+                    DropdownMenuItem(text = { Text("Resume") }, onClick = { menuExpanded = false; onPrimaryTap() })
+                    DropdownMenuItem(text = { Text("New Session") }, onClick = { menuExpanded = false; onNewSession() })
+                } else {
+                    DropdownMenuItem(text = { Text("Connect") }, onClick = { menuExpanded = false; onNewSession() })
+                }
                 DropdownMenuItem(text = { Text("Edit") }, onClick = { menuExpanded = false; onEdit() })
                 DropdownMenuItem(text = { Text("Duplicate") }, onClick = { menuExpanded = false; onDuplicate() })
                 DropdownMenuItem(
