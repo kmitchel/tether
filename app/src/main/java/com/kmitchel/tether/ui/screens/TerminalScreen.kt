@@ -44,6 +44,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -123,51 +124,54 @@ fun TerminalScreen(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                val tabTitlePairs = sessions.map { it to it.title.collectAsState().value }
-                val tabTitleCounts = tabTitlePairs.groupingBy { it.second }.eachCount()
-                val seenTabTitles = mutableMapOf<String, Int>()
-                tabTitlePairs.forEach { (sess, rawTitle) ->
-                    val sState by sess.state.collectAsState()
-                    val occ = (seenTabTitles[rawTitle] ?: 0) + 1
-                    seenTabTitles[rawTitle] = occ
-                    val sTitle = if ((tabTitleCounts[rawTitle] ?: 1) > 1) "$rawTitle #$occ" else rawTitle
-                    val isSelected = sess.id == activeSession.id
-                    val dotColor = when (sState) {
-                        SessionState.CONNECTED -> TetherColors.Connected
-                        SessionState.CONNECTING -> TetherColors.Connecting
-                        SessionState.ERROR -> TetherColors.Error
-                        SessionState.DISCONNECTED -> TetherColors.TextSecondary
-                    }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(if (isSelected) TetherColors.SurfaceElevated else TetherColors.Surface)
-                            .border(
-                                1.dp,
-                                if (isSelected) TetherColors.Accent else TetherColors.Border,
-                                RoundedCornerShape(6.dp),
+                val tabLabels = sessions.map { it.host.alias.ifBlank { it.host.hostname } }
+                val tabLabelCounts = tabLabels.groupingBy { it }.eachCount()
+                val seenTabLabels = mutableMapOf<String, Int>()
+                sessions.forEachIndexed { idx, sess ->
+                    val rawLabel = tabLabels[idx]
+                    val occ = (seenTabLabels[rawLabel] ?: 0) + 1
+                    seenTabLabels[rawLabel] = occ
+                    val sTitle = if ((tabLabelCounts[rawLabel] ?: 1) > 1) "$rawLabel #$occ" else rawLabel
+                    key(sess.id) {
+                        val sState by sess.state.collectAsState()
+                        val isSelected = sess.id == activeSession.id
+                        val dotColor = when (sState) {
+                            SessionState.CONNECTED -> TetherColors.Connected
+                            SessionState.CONNECTING -> TetherColors.Connecting
+                            SessionState.ERROR -> TetherColors.Error
+                            SessionState.DISCONNECTED -> TetherColors.TextSecondary
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (isSelected) TetherColors.SurfaceElevated else TetherColors.Surface)
+                                .border(
+                                    1.dp,
+                                    if (isSelected) TetherColors.Accent else TetherColors.Border,
+                                    RoundedCornerShape(6.dp),
+                                )
+                                .clickable { onSelectSession(sess.id) }
+                                .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor),
                             )
-                            .clickable { onSelectSession(sess.id) }
-                            .padding(start = 8.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(dotColor),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(sTitle, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Close Tab",
-                            modifier = Modifier
-                                .size(14.dp)
-                                .clickable { onCloseSession(sess.id) },
-                            tint = TetherColors.TextSecondary,
-                        )
+                            Spacer(Modifier.width(6.dp))
+                            Text(sTitle, fontSize = 12.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "Close Tab",
+                                modifier = Modifier
+                                    .size(14.dp)
+                                    .clickable { onCloseSession(sess.id) },
+                                tint = TetherColors.TextSecondary,
+                            )
+                        }
                     }
                 }
                 Box {
@@ -267,6 +271,7 @@ fun TerminalScreen(
         HorizontalDivider(color = TetherColors.Border)
 
         // Full-bleed Terminal Canvas
+        key(activeSession.id) {
         TerminalView(
             buffer = activeSession.buffer,
             theme = theme,
@@ -285,6 +290,7 @@ fun TerminalScreen(
                 .fillMaxWidth()
                 .weight(1f),
         )
+        }
 
         // Sticky Extra-Keys Bar (only visible while soft keyboard is open)
         if (isImeVisible) {

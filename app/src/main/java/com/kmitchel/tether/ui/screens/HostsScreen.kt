@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -69,6 +70,7 @@ fun HostsScreen(
     hosts: List<HostProfile>,
     keys: List<SshKeyRecord>,
     sessions: List<SshSession>,
+    activeSessionId: String?,
     onQuickConnect: (String) -> Unit,
     onConnectHost: (HostProfile) -> Unit,
     onOpenSession: (String) -> Unit,
@@ -177,12 +179,15 @@ fun HostsScreen(
                             val occ = (seenLabels[rawLabel] ?: 0) + 1
                             seenLabels[rawLabel] = occ
                             val displayName = if ((labelCounts[rawLabel] ?: 1) > 1) "$rawLabel #$occ" else rawLabel
-                            ActiveSessionRow(
-                                session = session,
-                                displayName = displayName,
-                                onResume = { onOpenSession(session.id) },
-                                onClose = { onCloseSession(session.id) },
-                            )
+                            key(session.id) {
+                                ActiveSessionRow(
+                                    session = session,
+                                    displayName = displayName,
+                                    isCurrent = session.id == activeSessionId,
+                                    onResume = { onOpenSession(session.id) },
+                                    onClose = { onCloseSession(session.id) },
+                                )
+                            }
                             if (idx < sessions.lastIndex) {
                                 HorizontalDivider(color = TetherColors.Border.copy(alpha = 0.6f))
                             }
@@ -241,7 +246,7 @@ fun HostsScreen(
                         val st = sess.state.collectAsState().value
                         st == SessionState.CONNECTED || st == SessionState.CONNECTING
                     }
-                    val latestLive = liveSessions.lastOrNull()
+                    val latestLive = liveSessions.firstOrNull { it.id == activeSessionId } ?: liveSessions.lastOrNull()
                     val sessionState = latestLive?.state?.collectAsState()?.value
                     HostCard(
                         host = host,
@@ -270,6 +275,7 @@ fun HostsScreen(
 private fun ActiveSessionRow(
     session: SshSession,
     displayName: String,
+    isCurrent: Boolean,
     onResume: () -> Unit,
     onClose: () -> Unit,
 ) {
@@ -299,6 +305,7 @@ private fun ActiveSessionRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .background(if (isCurrent) TetherColors.SurfaceElevated else TetherColors.Surface)
             .clickable(onClick = onResume)
             .padding(start = 12.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
     ) {

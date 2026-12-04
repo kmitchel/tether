@@ -199,6 +199,7 @@ class MainActivity : FragmentActivity() {
                                     hosts = hosts,
                                     keys = keys,
                                     sessions = sessions,
+                                    activeSessionId = activeSessionId,
                                     onQuickConnect = { viewModel.quickConnect(it) },
                                     onConnectHost = { viewModel.connectHost(it) },
                                     onOpenSession = { viewModel.openTerminal(it) },
