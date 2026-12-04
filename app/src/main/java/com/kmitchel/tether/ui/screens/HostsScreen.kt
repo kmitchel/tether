@@ -25,7 +25,6 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -50,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,8 +73,7 @@ fun HostsScreen(
     onDuplicateHost: (HostProfile) -> Unit,
     onDeleteHost: (HostProfile) -> Unit,
 ) {
-    var quickConnectInput by remember { mutableStateOf("") }
-    var searchQuery by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
     var selectedTag by remember { mutableStateOf<String?>(null) }
 
     val allTags = remember(hosts) {
@@ -85,16 +84,27 @@ fun HostsScreen(
             .sorted()
     }
 
-    val filteredHosts = remember(hosts, searchQuery, selectedTag) {
+    val filteredHosts = remember(hosts, query, selectedTag) {
         hosts.filter { h ->
-            val matchesQuery = searchQuery.isBlank() ||
-                h.alias.contains(searchQuery, ignoreCase = true) ||
-                h.hostname.contains(searchQuery, ignoreCase = true) ||
-                h.username.contains(searchQuery, ignoreCase = true)
+            val matchesQuery = query.isBlank() ||
+                h.alias.contains(query, ignoreCase = true) ||
+                h.hostname.contains(query, ignoreCase = true) ||
+                h.username.contains(query, ignoreCase = true)
             val matchesTag = selectedTag == null ||
                 h.tags.split(',').map { it.trim() }.contains(selectedTag)
             matchesQuery && matchesTag
         }
+    }
+
+    fun submitOmnibox() {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return
+        if (filteredHosts.size == 1 && !trimmed.contains('@') && !trimmed.contains(':')) {
+            onConnectHost(filteredHosts.first())
+        } else {
+            onQuickConnect(trimmed)
+        }
+        query = ""
     }
 
     Scaffold(
@@ -109,185 +119,182 @@ fun HostsScreen(
             }
         },
     ) { innerPadding ->
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                .padding(innerPadding),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 88.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            // Quick Connect bar
-            OutlinedTextField(
-                value = quickConnectInput,
-                onValueChange = { quickConnectInput = it },
-                placeholder = { Text("Quick connect: user@host[:port]") },
-                singleLine = true,
-                leadingIcon = { Icon(Icons.Default.Bolt, contentDescription = null, tint = TetherColors.Accent) },
-                trailingIcon = {
-                    if (quickConnectInput.isNotBlank()) {
-                        IconButton(onClick = {
-                            onQuickConnect(quickConnectInput)
-                            quickConnectInput = ""
-                        }) {
-                            Icon(Icons.Default.Terminal, contentDescription = "Connect", tint = TetherColors.Connected)
-                        }
-                    }
-                },
-                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Go),
-                keyboardActions = KeyboardActions(onGo = {
-                    if (quickConnectInput.isNotBlank()) {
-                        onQuickConnect(quickConnectInput)
-                        quickConnectInput = ""
-                    }
-                }),
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            // Active sessions jump bar
-            if (sessions.isNotEmpty()) {
-                Text("Active Sessions", style = MaterialTheme.typography.bodySmall)
-                val titlePairs = sessions.map { it to it.title.collectAsState().value }
-                val titleCounts = titlePairs.groupingBy { it.second }.eachCount()
-                val seenTitles = mutableMapOf<String, Int>()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    titlePairs.forEach { (session, rawTitle) ->
-                        val state by session.state.collectAsState()
-                        val count = titleCounts[rawTitle] ?: 1
-                        val occ = (seenTitles[rawTitle] ?: 0) + 1
-                        seenTitles[rawTitle] = occ
-                        val title = if (count > 1) "$rawTitle #$occ" else rawTitle
-                        val dotColor = when (state) {
-                            SessionState.CONNECTED -> TetherColors.Connected
-                            SessionState.CONNECTING -> TetherColors.Connecting
-                            SessionState.ERROR -> TetherColors.Error
-                            SessionState.DISCONNECTED -> TetherColors.TextSecondary
-                        }
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(TetherColors.SurfaceElevated)
-                                .border(1.dp, TetherColors.Border, RoundedCornerShape(8.dp))
-                                .clickable { onOpenSession(session.id) }
-                                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .clip(CircleShape)
-                                    .background(dotColor),
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Default.Terminal,
-                                contentDescription = null,
-                                tint = TetherColors.Accent,
-                                modifier = Modifier.size(14.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                            Spacer(Modifier.width(6.dp))
-                            Icon(
-                                imageVector = Icons.Default.Close,
-                                contentDescription = "Close session",
-                                tint = TetherColors.TextSecondary,
-                                modifier = Modifier
-                                    .size(15.dp)
-                                    .clickable { onCloseSession(session.id) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Search bar
-            if (hosts.isNotEmpty()) {
+            item {
+                Text("Hosts", style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.height(10.dp))
                 OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = { Text("Filter hosts...") },
+                    value = query,
+                    onValueChange = { query = it },
+                    placeholder = { Text("Search hosts or user@host[:port]") },
                     singleLine = true,
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TetherColors.TextSecondary) },
+                    trailingIcon = {
+                        if (query.isNotBlank()) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { query = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear", modifier = Modifier.size(18.dp))
+                                }
+                                IconButton(onClick = { submitOmnibox() }) {
+                                    Icon(Icons.Default.Terminal, contentDescription = "Quick Connect", tint = TetherColors.Connected)
+                                }
+                            }
+                        }
+                    },
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { submitOmnibox() }),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            // Tag filter chips
-            if (allTags.isNotEmpty()) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    FilterChip(
-                        selected = selectedTag == null,
-                        onClick = { selectedTag = null },
-                        label = { Text("All") },
-                    )
-                    allTags.forEach { tag ->
-                        FilterChip(
-                            selected = selectedTag == tag,
-                            onClick = { selectedTag = if (selectedTag == tag) null else tag },
-                            label = { Text(tag) },
-                        )
+            if (sessions.isNotEmpty()) {
+                item {
+                    Spacer(Modifier.height(4.dp))
+                    SectionHeader("ACTIVE · ${sessions.size}")
+                    Spacer(Modifier.height(6.dp))
+                    val titlePairs = sessions.map { it to it.title.collectAsState().value }
+                    val titleCounts = titlePairs.groupingBy { it.second }.eachCount()
+                    val seenTitles = mutableMapOf<String, Int>()
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        titlePairs.forEach { (session, rawTitle) ->
+                            val state by session.state.collectAsState()
+                            val count = titleCounts[rawTitle] ?: 1
+                            val occ = (seenTitles[rawTitle] ?: 0) + 1
+                            seenTitles[rawTitle] = occ
+                            val title = if (count > 1) "$rawTitle #$occ" else rawTitle
+                            val dotColor = when (state) {
+                                SessionState.CONNECTED -> TetherColors.Connected
+                                SessionState.CONNECTING -> TetherColors.Connecting
+                                SessionState.ERROR -> TetherColors.Error
+                                SessionState.DISCONNECTED -> TetherColors.TextSecondary
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(TetherColors.SurfaceElevated)
+                                    .border(1.dp, TetherColors.Border, RoundedCornerShape(8.dp))
+                                    .clickable { onOpenSession(session.id) }
+                                    .padding(start = 10.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(title, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                Spacer(Modifier.width(6.dp))
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Close session",
+                                    tint = TetherColors.TextSecondary,
+                                    modifier = Modifier
+                                        .size(15.dp)
+                                        .clickable { onCloseSession(session.id) },
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            if (filteredHosts.isEmpty()) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                ) {
-                    Text(
-                        text = if (hosts.isEmpty()) "Tap + to add a host or use Quick Connect above" else "No matching hosts",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(bottom = 80.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(filteredHosts, key = { it.id }) { host ->
-                        val hostSessions = sessions.filter { host.id > 0L && it.host.id == host.id }
-                        val liveSessions = hostSessions.filter { sess ->
-                            val st = sess.state.collectAsState().value
-                            st == SessionState.CONNECTED || st == SessionState.CONNECTING
+            if (allTags.isNotEmpty()) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        FilterChip(
+                            selected = selectedTag == null,
+                            onClick = { selectedTag = null },
+                            label = { Text("All") },
+                        )
+                        allTags.forEach { tag ->
+                            FilterChip(
+                                selected = selectedTag == tag,
+                                onClick = { selectedTag = if (selectedTag == tag) null else tag },
+                                label = { Text(tag) },
+                            )
                         }
-                        val latestLive = liveSessions.lastOrNull()
-                        val sessionState = latestLive?.state?.collectAsState()?.value
-                        HostCard(
-                            host = host,
-                            keyName = keys.firstOrNull { it.id == host.keyId }?.name,
-                            liveCount = liveSessions.size,
-                            sessionState = sessionState,
-                            onPrimaryTap = {
-                                if (latestLive != null) {
-                                    onOpenSession(latestLive.id)
-                                } else {
-                                    onConnectHost(host)
-                                }
-                            },
-                            onNewSession = { onConnectHost(host) },
-                            onEdit = { onEditHost(host) },
-                            onDuplicate = { onDuplicateHost(host) },
-                            onDelete = { onDeleteHost(host) },
+                    }
+                }
+            }
+
+            item {
+                Spacer(Modifier.height(4.dp))
+                SectionHeader("SAVED · ${filteredHosts.size}")
+            }
+
+            if (filteredHosts.isEmpty()) {
+                item {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 48.dp),
+                    ) {
+                        Text(
+                            text = if (hosts.isEmpty()) "Tap + to save a host, or enter user@host above" else "No matching hosts",
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
+                }
+            } else {
+                items(filteredHosts, key = { it.id }) { host ->
+                    val hostSessions = sessions.filter { host.id > 0L && it.host.id == host.id }
+                    val liveSessions = hostSessions.filter { sess ->
+                        val st = sess.state.collectAsState().value
+                        st == SessionState.CONNECTED || st == SessionState.CONNECTING
+                    }
+                    val latestLive = liveSessions.lastOrNull()
+                    val sessionState = latestLive?.state?.collectAsState()?.value
+                    HostCard(
+                        host = host,
+                        keyName = keys.firstOrNull { it.id == host.keyId }?.name,
+                        liveCount = liveSessions.size,
+                        sessionState = sessionState,
+                        onPrimaryTap = {
+                            if (latestLive != null) {
+                                onOpenSession(latestLive.id)
+                            } else {
+                                onConnectHost(host)
+                            }
+                        },
+                        onNewSession = { onConnectHost(host) },
+                        onEdit = { onEditHost(host) },
+                        onDuplicate = { onDuplicateHost(host) },
+                        onDelete = { onDeleteHost(host) },
+                    )
                 }
             }
         }
     }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.8.sp,
+        color = TetherColors.TextSecondary,
+    )
 }
 
 @Composable
@@ -319,11 +326,11 @@ private fun HostCard(
             .background(TetherColors.Surface)
             .border(1.dp, if (isLive) TetherColors.Connected.copy(alpha = 0.5f) else TetherColors.Border, RoundedCornerShape(10.dp))
             .clickable(onClick = onPrimaryTap)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(start = 14.dp, end = 6.dp, top = 11.dp, bottom = 11.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(9.dp)
+                .size(8.dp)
                 .clip(CircleShape)
                 .background(statusColor),
         )
