@@ -205,6 +205,7 @@ class SshSession(
         val session = jsch.getSession(target.username, connectHost, connectPort)
         session.setConfig("StrictHostKeyChecking", "yes")
         session.setConfig("PreferredAuthentications", "publickey,keyboard-interactive,password")
+        session.setConfig("MaxAuthTries", "2")
         if (target.keepAliveSeconds > 0) {
             session.setServerAliveInterval(target.keepAliveSeconds * 1000)
             session.setServerAliveCountMax(3)
@@ -216,14 +217,27 @@ class SshSession(
         }
 
         session.userInfo = object : UserInfo, UIKeyboardInteractive {
-            override fun getPassphrase(): String? = promptSync("Key Passphrase", "Enter passphrase for key:", echo = false)
-            override fun getPassword(): String? = savedPassword ?: promptSync(
-                "Password",
-                "Password for ${target.username}@${target.hostname}:",
-                echo = false,
-            )
-            override fun promptPassword(message: String): Boolean = true
-            override fun promptPassphrase(message: String): Boolean = true
+            private var promptedPassword: String? = null
+            private var promptedPassphrase: String? = null
+            private var passwordPromptCount = 0
+
+            override fun getPassphrase(): String? = promptedPassphrase
+            override fun getPassword(): String? = promptedPassword
+            override fun promptPassword(message: String): Boolean {
+                if (passwordPromptCount >= 2) return false
+                passwordPromptCount++
+                val promptText = if (!savedPassword.isNullOrEmpty()) {
+                    "Saved password rejected. Enter password for ${target.username}@${target.hostname}:"
+                } else {
+                    "Password for ${target.username}@${target.hostname}:"
+                }
+                promptedPassword = promptSync("Password", promptText, echo = false)
+                return promptedPassword != null
+            }
+            override fun promptPassphrase(message: String): Boolean {
+                promptedPassphrase = promptSync("Key Passphrase", "Enter passphrase for key:", echo = false)
+                return promptedPassphrase != null
+            }
             override fun promptYesNo(message: String): Boolean = true
             override fun showMessage(message: String) {
                 parser.feed("\r\n$message\r\n")

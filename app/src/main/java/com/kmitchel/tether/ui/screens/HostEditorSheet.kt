@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -36,6 +37,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.kmitchel.tether.data.AuthType
@@ -110,6 +112,7 @@ fun HostEditorSheet(
                     onValueChange = { hostname = it },
                     label = { Text("Hostname / IP") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Uri),
                     modifier = Modifier.weight(2f),
                 )
                 OutlinedTextField(
@@ -126,6 +129,7 @@ fun HostEditorSheet(
                 onValueChange = { username = it },
                 label = { Text("Username") },
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -159,6 +163,7 @@ fun HostEditorSheet(
                         Text(if (existing?.encryptedPassword != null && !clearPassword) "Password (saved — leave blank to keep)" else "Password (optional)")
                     },
                     visualTransformation = PasswordVisualTransformation(),
+                    keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, keyboardType = KeyboardType.Password),
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
